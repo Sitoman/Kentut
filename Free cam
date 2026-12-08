@@ -1,0 +1,365 @@
+-- Perkhidmatan yang diperlukan
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local camera = workspace.CurrentCamera
+
+-- Pembolehubah Status Free Cam
+local freecamActive = false
+local camPos = camera.CFrame.Position
+local camAngles = Vector2.new(0, 0)
+local speed = 35
+local zoomSpeed = 30
+
+-- Simpan status asal GUI supaya boleh dikembalikan bila OFF
+local hiddenScreenGuis = {}
+local hiddenBillboardGuis = {}
+
+-- Cipta ScreenGui Utama
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "SitomanFreeCamGui"
+screenGui.ResetOnSpawn = false
+screenGui.DisplayOrder = 999
+screenGui.Parent = playerGui
+
+-- Fungsi Sembunyi / Kembalikan ScreenGui & BillboardGui
+local function setGameGuisVisible(visible)
+	if not visible then
+		hiddenScreenGuis = {}
+		hiddenBillboardGuis = {}
+
+		-- 1. Sembunyikan ScreenGui dalam PlayerGui
+		for _, gui in ipairs(playerGui:GetChildren()) do
+			if gui ~= screenGui and gui:IsA("ScreenGui") then
+				hiddenScreenGuis[gui] = gui.Enabled
+				gui.Enabled = false
+			end
+		end
+
+		-- 2. Sembunyikan semua BillboardGui (nama orang / tag atas objek)
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if obj:IsA("BillboardGui") then
+				hiddenBillboardGuis[obj] = obj.Enabled
+				obj.Enabled = false
+			end
+		end
+	else
+		-- Kembalikan ScreenGui
+		for gui, wasEnabled in pairs(hiddenScreenGuis) do
+			if gui and gui.Parent then
+				gui.Enabled = wasEnabled
+			end
+		end
+		hiddenScreenGuis = {}
+
+		-- Kembalikan BillboardGui
+		for bGui, wasEnabled in pairs(hiddenBillboardGuis) do
+			if bGui and bGui.Parent then
+				bGui.Enabled = wasEnabled
+			end
+		end
+		hiddenBillboardGuis = {}
+	end
+end
+
+-- 1. Panel Kawalan Utama (Atas Tengah) + Minimize
+local PANEL_HEIGHT = 212
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 250, 0, PANEL_HEIGHT)
+mainFrame.Position = UDim2.new(0.5, -125, 0.03, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Parent = screenGui
+
+local uiCorner = Instance.new("UICorner")
+uiCorner.CornerRadius = UDim.new(0, 10)
+uiCorner.Parent = mainFrame
+
+local uiStroke = Instance.new("UIStroke")
+uiStroke.Color = Color3.fromRGB(0, 225, 255) -- Neon Biru
+uiStroke.Thickness = 2.5
+uiStroke.Parent = mainFrame
+
+-- Tajuk
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(0.78, 0, 0, 30)
+titleLabel.Position = UDim2.new(0.04, 0, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "⚡ SITOMAN FREE CAM ⚡"
+titleLabel.TextColor3 = Color3.fromRGB(0, 225, 255)
+titleLabel.TextSize = 12
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = mainFrame
+
+-- Butang Minimize (-)
+local minimizeButton = Instance.new("TextButton")
+minimizeButton.Size = UDim2.new(0, 30, 0, 28)
+minimizeButton.Position = UDim2.new(0.84, 0, 0, 3)
+minimizeButton.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+minimizeButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+minimizeButton.TextSize = 16
+minimizeButton.Font = Enum.Font.GothamBold
+minimizeButton.Text = "-"
+minimizeButton.Parent = mainFrame
+
+local minCorner = Instance.new("UICorner")
+minCorner.CornerRadius = UDim.new(0, 6)
+minCorner.Parent = minimizeButton
+
+-- Butang Toggle ON/OFF Free Cam
+local toggleButton = Instance.new("TextButton")
+toggleButton.Size = UDim2.new(0.92, 0, 0, 35)
+toggleButton.Position = UDim2.new(0.04, 0, 0, 34)
+toggleButton.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggleButton.TextSize = 14
+toggleButton.Font = Enum.Font.GothamSemibold
+toggleButton.Text = "FreeCam: OFF"
+toggleButton.Parent = mainFrame
+
+local btnCorner = Instance.new("UICorner")
+btnCorner.CornerRadius = UDim.new(0, 8)
+btnCorner.Parent = toggleButton
+
+local btnStroke = Instance.new("UIStroke")
+btnStroke.Color = Color3.fromRGB(255, 0, 128) -- Neon Pink
+btnStroke.Thickness = 1.5
+btnStroke.Parent = toggleButton
+
+-- Fungsi Pembantu Label + Kotak Input (TextBox)
+local function makeLabeledBox(labelText, defaultVal, labelY)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(0.92, 0, 0, 16)
+	lbl.Position = UDim2.new(0.04, 0, 0, labelY)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.TextColor3 = Color3.fromRGB(180, 235, 255)
+	lbl.TextSize = 11
+	lbl.Font = Enum.Font.GothamSemibold
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = mainFrame
+
+	local box = Instance.new("TextBox")
+	box.Size = UDim2.new(0.92, 0, 0, 34)
+	box.Position = UDim2.new(0.04, 0, 0, labelY + 17)
+	box.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+	box.TextColor3 = Color3.fromRGB(255, 255, 255)
+	box.PlaceholderText = ""
+	box.Text = tostring(defaultVal)
+	box.TextSize = 12
+	box.Font = Enum.Font.Gotham
+	box.ClearTextOnFocus = false
+	box.Parent = mainFrame
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = box
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(0, 225, 255)
+	stroke.Thickness = 1
+	stroke.Parent = box
+
+	return lbl, box
+end
+
+-- 1:free cam speed
+local speedLabel, speedBox = makeLabeledBox("1:free cam speed", speed, 75)
+speedBox.FocusLost:Connect(function()
+	local newSpeed = tonumber(speedBox.Text)
+	if newSpeed and newSpeed > 0 then
+		speed = newSpeed
+	else
+		speedBox.Text = tostring(speed)
+	end
+end)
+
+-- 2:zoom speed
+local zoomLabel, zoomSpeedBox = makeLabeledBox("2:zoom speed", zoomSpeed, 130)
+zoomSpeedBox.FocusLost:Connect(function()
+	local newZoomSpeed = tonumber(zoomSpeedBox.Text)
+	if newZoomSpeed and newZoomSpeed > 0 then
+		zoomSpeed = newZoomSpeed
+	else
+		zoomSpeedBox.Text = tostring(zoomSpeed)
+	end
+end)
+
+-- Fungsi Minimize Panel
+local isMinimized = false
+minimizeButton.MouseButton1Click:Connect(function()
+	isMinimized = not isMinimized
+	if isMinimized then
+		mainFrame.Size = UDim2.new(0, 250, 0, 35)
+		toggleButton.Visible = false
+		speedLabel.Visible = false
+		speedBox.Visible = false
+		zoomLabel.Visible = false
+		zoomSpeedBox.Visible = false
+		minimizeButton.Text = "+"
+	else
+		mainFrame.Size = UDim2.new(0, 250, 0, PANEL_HEIGHT)
+		toggleButton.Visible = true
+		speedLabel.Visible = true
+		speedBox.Visible = true
+		zoomLabel.Visible = true
+		zoomSpeedBox.Visible = true
+		minimizeButton.Text = "-"
+	end
+end)
+
+-- 2. Kontena Kawalan Mobile
+local controlContainer = Instance.new("Frame")
+controlContainer.Size = UDim2.new(1, 0, 1, 0)
+controlContainer.BackgroundTransparency = 1
+controlContainer.Visible = false
+controlContainer.Parent = screenGui
+
+-- Fungsi Pembantu Butang
+local function makeBtn(name, text, size, pos)
+	local btn = Instance.new("TextButton")
+	btn.Name = name
+	btn.Size = size
+	btn.Position = pos
+	btn.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.TextSize = 13
+	btn.Font = Enum.Font.GothamBold
+	btn.Text = text
+	btn.Parent = controlContainer
+	
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = btn
+	
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(0, 225, 255)
+	stroke.Thickness = 1.5
+	stroke.Parent = btn
+	
+	return btn
+end
+
+-- --- D-PAD KIRI (Kiri, Kanan, Atas, Bawah) ---
+local btnUpL = makeBtn("UpL", "▲", UDim2.new(0, 42, 0, 38), UDim2.new(0.03, 0, 0.62, 0))
+local btnDownL = makeBtn("DownL", "▼", UDim2.new(0, 42, 0, 38), UDim2.new(0.03, 0, 0.62, 84))
+local btnLeftL = makeBtn("LeftL", "◀", UDim2.new(0, 42, 0, 38), UDim2.new(0.005, 0, 0.62, 42))
+local btnRightL = makeBtn("RightL", "▶", UDim2.new(0, 42, 0, 38), UDim2.new(0.07, 0, 0.62, 42))
+
+-- --- ZOOM IN & ZOOM OUT (Atas D-Pad Kanan) ---
+local btnZoomIn = makeBtn("ZoomIn", "Zoom (+)", UDim2.new(0, 80, 0, 34), UDim2.new(0.82, 0, 0.44, 0))
+local btnZoomOut = makeBtn("ZoomOut", "Zoom (-)", UDim2.new(0, 80, 0, 34), UDim2.new(0.82, 0, 0.53, 0))
+
+-- --- D-PAD KANAN (UP & DOWN) ---
+local btnUpR = makeBtn("UpR", "UP", UDim2.new(0, 80, 0, 42), UDim2.new(0.82, 0, 0.63, 0))
+local btnDownR = makeBtn("DownR", "DOWN", UDim2.new(0, 80, 0, 42), UDim2.new(0.82, 0, 0.74, 0))
+
+-- Status Arah Sentuhan
+local moveForward, moveBack, moveLeft, moveRight = false, false, false, false
+local moveUp, moveDown = false, false
+local zoomingIn, zoomingOut = false, false
+
+-- Event Listener Butang Kiri
+btnUpL.MouseButton1Down:Connect(function() moveForward = true end)
+btnUpL.MouseButton1Up:Connect(function() moveForward = false end)
+btnDownL.MouseButton1Down:Connect(function() moveBack = true end)
+btnDownL.MouseButton1Up:Connect(function() moveBack = false end)
+btnLeftL.MouseButton1Down:Connect(function() moveLeft = true end)
+btnLeftL.MouseButton1Up:Connect(function() moveLeft = false end)
+btnRightL.MouseButton1Down:Connect(function() moveRight = true end)
+btnRightL.MouseButton1Up:Connect(function() moveRight = false end)
+
+-- Event Listener Butang Kanan (UP/DOWN)
+btnUpR.MouseButton1Down:Connect(function() moveUp = true end)
+btnUpR.MouseButton1Up:Connect(function() moveUp = false end)
+btnDownR.MouseButton1Down:Connect(function() moveDown = true end)
+btnDownR.MouseButton1Up:Connect(function() moveDown = false end)
+
+-- Event Listener Zoom
+btnZoomIn.MouseButton1Down:Connect(function() zoomingIn = true end)
+btnZoomIn.MouseButton1Up:Connect(function() zoomingIn = false end)
+btnZoomOut.MouseButton1Down:Connect(function() zoomingOut = true end)
+btnZoomOut.MouseButton1Up:Connect(function() zoomingOut = false end)
+
+-- Kawalan Pusing Kamera menggunakan Sentuhan Jari (Touch Drag di Skrin)
+local dragging = false
+local lastTouchPos = Vector2.new()
+
+UserInputService.TouchStarted:Connect(function(touch)
+	if not freecamActive then return end
+	if touch.Position.X > (camera.ViewportSize.X * 0.35) then
+		dragging = true
+		lastTouchPos = touch.Position
+	end
+end)
+
+UserInputService.TouchMoved:Connect(function(touch)
+	if freecamActive and dragging then
+		local delta = touch.Position - lastTouchPos
+		camAngles = camAngles - Vector2.new(delta.X * 0.005, delta.Y * 0.005)
+		camAngles = Vector2.new(camAngles.X, math.clamp(camAngles.Y, -math.pi/2, math.pi/2))
+		lastTouchPos = touch.Position
+	end
+end)
+
+UserInputService.TouchEnded:Connect(function(touch)
+	dragging = false
+end)
+
+-- Toggle Free Cam ON/OFF
+toggleButton.MouseButton1Click:Connect(function()
+	freecamActive = not freecamActive
+	
+	if freecamActive then
+		toggleButton.Text = "FreeCam: ON"
+		btnStroke.Color = Color3.fromRGB(0, 255, 100)
+		controlContainer.Visible = true
+		setGameGuisVisible(false)
+		
+		camPos = camera.CFrame.Position
+		local rx, ry, rz = camera.CFrame:ToOrientation()
+		camAngles = Vector2.new(ry, rx)
+		
+		camera.CameraType = Enum.CameraType.Scriptable
+	else
+		toggleButton.Text = "FreeCam: OFF"
+		btnStroke.Color = Color3.fromRGB(255, 0, 128)
+		controlContainer.Visible = false
+		setGameGuisVisible(true)
+		
+		camera.CameraType = Enum.CameraType.Custom
+	end
+end)
+
+-- Gelung Kemas Kini Pergerakan Kamera
+RunService.RenderStepped:Connect(function(dt)
+	if not freecamActive then return end
+	
+	local moveDir = Vector3.new()
+	if moveForward then moveDir = moveDir + Vector3.new(0, 0, -1) end
+	if moveBack then moveDir = moveDir + Vector3.new(0, 0, 1) end
+	if moveLeft then moveDir = moveDir + Vector3.new(-1, 0, 0) end
+	if moveRight then moveDir = moveDir + Vector3.new(1, 0, 0) end
+	if moveUp then moveDir = moveDir + Vector3.new(0, 1, 0) end
+	if moveDown then moveDir = moveDir + Vector3.new(0, -1, 0) end
+	
+	-- Pengurusan Zoom (Field of View) menggunakan kelajuan zoomSpeed
+	local currentFov = camera.FieldOfView
+	if zoomingIn then
+		camera.FieldOfView = math.clamp(currentFov - (zoomSpeed * dt), 10, 120)
+	elseif zoomingOut then
+		camera.FieldOfView = math.clamp(currentFov + (zoomSpeed * dt), 10, 120)
+	end
+	
+	local rotation = CFrame.Angles(0, camAngles.X, 0) * CFrame.Angles(camAngles.Y, 0, 0)
+	camPos = camPos + (rotation * moveDir) * speed * dt
+	
+	camera.CFrame = CFrame.new(camPos) * rotation
+end)
+
